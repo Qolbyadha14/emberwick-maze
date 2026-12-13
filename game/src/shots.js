@@ -62,6 +62,12 @@ export function stageShot(run, shot) {
   } else if (shot === 'deep') {
     loadDepth(run, 3);
     walkSolution(run, 0.45);
+    const solution = run.depth.solution;
+    const stop = Math.floor(solution.length * 0.45);
+    for (const back of [5, 12]) {
+      const c = solution[Math.max(0, stop - back)];
+      if (c) run.chalk.add(keyOf(c.x, c.y));
+    }
     run.phase = 'play';
     run.time = 187.6; run.oil = 34; run.score = 3980;
     run.relicsGot = 3;
@@ -76,13 +82,25 @@ export function stageShot(run, shot) {
     run.time = 302.4; run.oil = 41; run.score = 9120;
     run.totalTime = 986.2; run.totalSteps = 1214; run.totalRelics = 14; run.deaths = 1;
     run.relicsGot = 4;
-  } else { // cover: the Ember Vaults, mid-run, everything on show
+  } else { // cover: the Ember Vaults late-run — Sun Gate in frame, key in
+    // hand, chalk on the route behind, warden closing in. Every mechanic
+    // the game has, visible in one frame.
     loadDepth(run, 2);
-    walkSolution(run, 0.52);
+    walkSolution(run, 0.84);
+    const solution = run.depth.solution;
+    const stop = Math.floor(solution.length * 0.84);
+    // Chalk the dead-end decisions behind the player.
+    for (const back of [6, 13, 21]) {
+      const c = solution[Math.max(0, stop - back)];
+      if (c) run.chalk.add(keyOf(c.x, c.y));
+    }
+    // The Sun Gate itself, mapped and glowing ahead.
+    reveal(run, run.depth.exit.x, run.depth.exit.y, 3.2);
+    for (const t of run.depth.thorns) reveal(run, t.x, t.y, 1.6);
     run.phase = 'play';
-    run.time = 96.4; run.oil = 67; run.score = 2450;
-    run.relicsGot = 2;
-    run.message = 'Brass gate open. Find the tide key — mind the warden.';
+    run.time = 118.7; run.oil = 58; run.score = 3120;
+    run.relicsGot = 3;
+    run.message = 'Sun Gate in sight — key in hand. Mind the warden.';
     run.messageUntil = run.time + 99;
   }
   run.events = [];
