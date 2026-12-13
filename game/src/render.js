@@ -103,9 +103,28 @@ function drawMaze(ctx, run, now) {
     }
     ctx.fillStyle = (x + y) % 2 ? pal.floorA : pal.floorB;
     ctx.fillRect(sx, sy, cam.cell, cam.cell);
+    // Worn flagstone variation: a hash-stable tint patch, grout lines and
+    // the odd cracked tile, so no two corridors read the same.
+    const tint = cellHash(x, y, 7);
+    if (tint > 0.62) {
+      ctx.fillStyle = tint > 0.85 ? 'rgba(255,240,210,0.10)' : 'rgba(0,0,0,0.13)';
+      ctx.fillRect(sx + 3, sy + 3, cam.cell - 6, cam.cell - 6);
+    }
+    ctx.strokeStyle = 'rgba(0,0,0,0.20)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(sx + 1, sy + 1, cam.cell - 2, cam.cell - 2);
+    if (cellHash(x, y, 8) > 0.78) {
+      ctx.strokeStyle = 'rgba(0,0,0,0.28)';
+      ctx.beginPath();
+      const cx0 = sx + 8 + cellHash(x, y, 11) * 30, cy0 = sy + 8 + cellHash(x, y, 12) * 30;
+      ctx.moveTo(cx0, cy0);
+      ctx.lineTo(cx0 + 10 + cellHash(x, y, 13) * 14, cy0 + 6 + cellHash(x, y, 14) * 12);
+      ctx.lineTo(cx0 + 4 + cellHash(x, y, 15) * 10, cy0 + 18 + cellHash(x, y, 16) * 12);
+      ctx.stroke();
+    }
     // Stone speckle, stable per cell.
-    ctx.fillStyle = 'rgba(255,255,255,0.05)';
-    for (let i = 0; i < 3; i++) {
+    ctx.fillStyle = 'rgba(255,255,255,0.07)';
+    for (let i = 0; i < 4; i++) {
       ctx.fillRect(sx + 6 + cellHash(x, y, i) * 44, sy + 6 + cellHash(x, y, i + 9) * 44, 3, 2);
     }
     if (dist > sight) {
@@ -127,7 +146,7 @@ function drawMaze(ctx, run, now) {
   drawEntities(ctx, run, cam, now, x0, x1, y0, y1);
 
   // Walls as hedged stone: thick, topped with light, speckled.
-  const thick = 13;
+  const thick = 15;
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
     const sx = cam.ox + x * cam.cell, sy = cam.oy + y * cam.cell;
     const w = walls[y * cols + x];
@@ -147,12 +166,45 @@ function drawMaze(ctx, run, now) {
     ctx.globalAlpha = dim;
     const seg = (wx, wy, ww, wh) => {
       ctx.fillStyle = pal.wallDark;
-      rr(ctx, wx, wy + 3, ww, wh, 6); ctx.fill();
+      rr(ctx, wx, wy + 4, ww, wh, 6); ctx.fill();
       ctx.fillStyle = pal.wall;
       rr(ctx, wx, wy, ww, wh, 6); ctx.fill();
+      // Brick courses: mortar lines along the segment with offset joints,
+      // clipped to the segment so walls read as built stone, not bars.
+      ctx.save();
+      rr(ctx, wx, wy, ww, wh, 6); ctx.clip();
+      ctx.strokeStyle = 'rgba(0,0,0,0.30)';
+      ctx.lineWidth = 1.6;
+      const horiz = ww >= wh;
+      const along = horiz ? ww : wh, across = horiz ? wh : ww;
+      for (let c = 1; c < 3; c++) {
+        const off = (across / 3) * c;
+        ctx.beginPath();
+        if (horiz) { ctx.moveTo(wx, wy + off); ctx.lineTo(wx + ww, wy + off); }
+        else { ctx.moveTo(wx + off, wy); ctx.lineTo(wx + off, wy + wh); }
+        ctx.stroke();
+      }
+      for (let j = 0; j < Math.floor(along / 17); j++) {
+        const off = 8 + j * 17 + (cellHash(x + j, y, 31) * 6 - 3);
+        const lane = (j % 3) * (across / 3);
+        ctx.beginPath();
+        if (horiz) { ctx.moveTo(wx + off, wy + lane); ctx.lineTo(wx + off, wy + lane + across / 3); }
+        else { ctx.moveTo(wx + lane, wy + off); ctx.lineTo(wx + lane + across / 3, wy + off); }
+        ctx.stroke();
+      }
+      // Accent flecks: moss, ember dust or crystal, per depth palette.
+      ctx.fillStyle = pal.accent;
+      ctx.globalAlpha = dim * 0.35;
+      for (let i = 0; i < 3; i++) {
+        if (cellHash(x * 5 + i, y * 3, 33) < 0.45) continue;
+        ctx.fillRect(wx + 3 + cellHash(x + i, y, 34) * Math.max(2, ww - 7),
+          wy + 3 + cellHash(x, y + i, 35) * Math.max(2, wh - 6), 3.4, 2.4);
+      }
+      ctx.globalAlpha = dim;
+      ctx.restore();
       ctx.fillStyle = pal.wallTop;
       rr(ctx, wx + 2, wy + 2, Math.max(2, ww - 4), Math.max(2, Math.min(7, wh - 4)), 4); ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.16)';
+      ctx.fillStyle = 'rgba(255,255,255,0.20)';
       const n = Math.floor(Math.max(ww, wh) / 14);
       for (let i = 0; i < n; i++) {
         const hx = wx + 4 + cellHash(x * 3 + i, y, 21) * Math.max(2, ww - 8);
@@ -211,18 +263,22 @@ function drawEntities(ctx, run, cam, now, x0, x1, y0, y1) {
   for (const t of d.thorns) {
     if (!inView(t)) continue;
     const [cx, cy] = cellCenter(cam, t.x, t.y);
-    ctx.strokeStyle = '#7fae4e';
-    ctx.lineWidth = 3;
-    for (let i = 0; i < 7; i++) {
+    ctx.fillStyle = 'rgba(60,90,40,0.45)';
+    ctx.beginPath(); ctx.ellipse(cx, cy + 6, 23, 13, 0, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#8fc25e';
+    ctx.lineWidth = 3.6;
+    for (let i = 0; i < 9; i++) {
       const a = cellHash(t.x, t.y, i + 30) * Math.PI * 2;
-      const len = 12 + cellHash(t.x, t.y, i + 40) * 12;
+      const len = 15 + cellHash(t.x, t.y, i + 40) * 14;
       ctx.beginPath();
       ctx.moveTo(cx + Math.cos(a) * 4, cy + Math.sin(a) * 4);
       ctx.lineTo(cx + Math.cos(a) * len, cy + Math.sin(a) * len);
       ctx.stroke();
     }
-    ctx.fillStyle = '#c94f6d';
-    ctx.beginPath(); ctx.arc(cx, cy, 4, 0, 7); ctx.fill();
+    ctx.fillStyle = '#e05a7d';
+    ctx.beginPath(); ctx.arc(cx, cy, 5, 0, 7); ctx.fill();
+    ctx.fillStyle = '#ffd7e2';
+    ctx.beginPath(); ctx.arc(cx - 1.5, cy - 1.5, 1.8, 0, 7); ctx.fill();
   }
   // Oil flasks.
   for (const f of d.flasks) {
@@ -282,9 +338,16 @@ function drawEntities(ctx, run, cam, now, x0, x1, y0, y1) {
       ctx.fillText('OPEN', cx, cy + 5);
       continue;
     }
+    const glowPulse = 0.30 + Math.sin(now * 3.6 + g.x) * 0.10;
+    ctx.fillStyle = kind.color;
+    ctx.globalAlpha = glowPulse;
+    ctx.beginPath(); ctx.arc(cx, cy, 34, 0, 7); ctx.fill();
+    ctx.globalAlpha = 1;
     ctx.fillStyle = kind.dark;
     rr(ctx, cx - 25, cy - 25, 50, 50, 7); ctx.fill();
     ctx.strokeStyle = kind.color;
+    ctx.lineWidth = 3;
+    rr(ctx, cx - 25, cy - 25, 50, 50, 7); ctx.stroke();
     ctx.lineWidth = 4;
     for (let i = -1; i <= 1; i++) {
       ctx.beginPath(); ctx.moveTo(cx + i * 14, cy - 21); ctx.lineTo(cx + i * 14, cy + 21); ctx.stroke();
@@ -295,40 +358,58 @@ function drawEntities(ctx, run, cam, now, x0, x1, y0, y1) {
     ctx.beginPath(); ctx.arc(cx, cy - 2, 3.4, 0, 7); ctx.fill();
     ctx.fillRect(cx - 2, cy, 4, 7);
   }
-  // Chalk marks.
-  ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-  ctx.lineWidth = 4;
+  // Chalk marks: bold white crosses, readable at screenshot size.
   for (const k of run.chalk) {
     const [x, y] = k.split(',').map(Number);
     if (x < x0 || x > x1 || y < y0 || y > y1) continue;
     const [cx, cy] = cellCenter(cam, x, y);
+    ctx.fillStyle = 'rgba(255,255,255,0.16)';
+    ctx.beginPath(); ctx.arc(cx, cy, 17, 0, 7); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+    ctx.lineWidth = 5.5;
+    ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(cx - 11, cy - 11); ctx.lineTo(cx + 11, cy + 11);
-    ctx.moveTo(cx + 11, cy - 11); ctx.lineTo(cx - 11, cy + 11);
+    ctx.moveTo(cx - 13, cy - 13); ctx.lineTo(cx + 13, cy + 13);
+    ctx.moveTo(cx + 13, cy - 13); ctx.lineTo(cx - 13, cy + 13);
     ctx.stroke();
+    ctx.lineCap = 'butt';
   }
   // The Sun Gate: always worth finding, beacon-bright when mapped.
   const exit = d.exit;
   if (exit.x >= x0 && exit.x <= x1 && exit.y >= y0 && exit.y <= y1) {
     const [cx, cy] = cellCenter(cam, exit.x, exit.y);
     const pulse = 1 + Math.sin(now * 4) * 0.08;
-    const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, 46 * pulse);
-    grad.addColorStop(0, 'rgba(255,240,180,0.85)');
-    grad.addColorStop(0.5, 'rgba(255,200,80,0.35)');
+    const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, 62 * pulse);
+    grad.addColorStop(0, 'rgba(255,244,190,0.95)');
+    grad.addColorStop(0.5, 'rgba(255,205,85,0.38)');
     grad.addColorStop(1, 'rgba(255,180,60,0)');
     ctx.fillStyle = grad;
-    ctx.beginPath(); ctx.arc(cx, cy, 46 * pulse, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(cx, cy, 62 * pulse, 0, 7); ctx.fill();
+    // Slow-turning sun rays behind the arch.
+    ctx.save();
+    ctx.translate(cx, cy - 2);
+    ctx.rotate(now * 0.35);
+    ctx.fillStyle = 'rgba(255,217,122,0.55)';
+    for (let i = 0; i < 8; i++) {
+      ctx.rotate(Math.PI / 4);
+      ctx.beginPath();
+      ctx.moveTo(0, -34); ctx.lineTo(5, -20); ctx.lineTo(-5, -20);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
     ctx.strokeStyle = '#ffd97a';
-    ctx.lineWidth = 6;
-    ctx.beginPath(); ctx.arc(cx, cy + 8, 20, Math.PI, 0); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(cx - 20, cy + 8); ctx.lineTo(cx - 20, cy + 24);
-    ctx.moveTo(cx + 20, cy + 8); ctx.lineTo(cx + 20, cy + 24); ctx.stroke();
+    ctx.lineWidth = 7;
+    ctx.beginPath(); ctx.arc(cx, cy + 10, 24, Math.PI, 0); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx - 24, cy + 10); ctx.lineTo(cx - 24, cy + 27);
+    ctx.moveTo(cx + 24, cy + 10); ctx.lineTo(cx + 24, cy + 27); ctx.stroke();
     ctx.fillStyle = '#fff3c4';
-    ctx.beginPath(); ctx.arc(cx, cy - 4, 9, 0, 7); ctx.fill();
-    ctx.fillStyle = '#3a2c10';
-    ctx.font = 'bold 12px system-ui, sans-serif';
+    ctx.beginPath(); ctx.arc(cx, cy - 4, 11, 0, 7); ctx.fill();
+    ctx.fillStyle = 'rgba(20,14,4,0.78)';
+    rr(ctx, cx - 42, cy + 30, 84, 19, 9); ctx.fill();
+    ctx.fillStyle = '#ffd97a';
+    ctx.font = 'bold 13px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('SUN GATE', cx, cy + 40);
+    ctx.fillText('☀ SUN GATE', cx, cy + 44);
   }
   // Start marker.
   if (inView(d.start)) {
@@ -346,61 +427,97 @@ function drawActors(ctx, run, cam, now) {
     if (!run.explored.has(keyOf(Math.round(w.px), Math.round(w.py)))) continue;
     const [cx, cy] = cellCenter(cam, w.px, w.py);
     const sway = Math.sin(now * 5 + w.x) * 2;
-    ctx.fillStyle = 'rgba(0,0,0,0.4)';
-    ctx.beginPath(); ctx.ellipse(cx, cy + 18, 15, 5, 0, 0, 7); ctx.fill();
-    ctx.fillStyle = '#241a33';
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.beginPath(); ctx.ellipse(cx, cy + 23, 18, 6, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = '#2b1f42';
     ctx.beginPath();
-    ctx.moveTo(cx - 15, cy + 20);
-    ctx.quadraticCurveTo(cx - 16, cy - 14, cx + sway, cy - 22);
-    ctx.quadraticCurveTo(cx + 16, cy - 14, cx + 15, cy + 20);
+    ctx.moveTo(cx - 18, cy + 24);
+    ctx.lineTo(cx - 12, cy + 16); ctx.lineTo(cx - 6, cy + 24);
+    ctx.lineTo(cx, cy + 16); ctx.lineTo(cx + 6, cy + 24);
+    ctx.lineTo(cx + 12, cy + 16); ctx.lineTo(cx + 18, cy + 24);
+    ctx.quadraticCurveTo(cx + 19, cy - 16, cx + sway, cy - 26);
+    ctx.quadraticCurveTo(cx - 19, cy - 16, cx - 18, cy + 24);
     ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = '#6d5aa8';
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#7d68b8';
+    ctx.lineWidth = 3.5;
     ctx.stroke();
     ctx.fillStyle = '#0b0714';
-    ctx.beginPath(); ctx.arc(cx + sway, cy - 8, 10, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(cx + sway, cy - 10, 12, 0, 7); ctx.fill();
     ctx.fillStyle = '#ff5e4d';
-    ctx.beginPath(); ctx.arc(cx + sway - 4, cy - 9, 2.4, 0, 7); ctx.arc(cx + sway + 4, cy - 9, 2.4, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(cx + sway - 5, cy - 11, 3, 0, 7); ctx.arc(cx + sway + 5, cy - 11, 3, 0, 7); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,94,77,0.7)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(cx + sway, cy - 2, 5, 0.3, Math.PI - 0.3); ctx.stroke();
   }
 
-  // The cartographer, lantern in hand.
+  // The cartographer, lantern in one hand, key in the other. Drawn large
+  // enough to read at screenshot size: cloak, hood, satchel, held key.
   const p = run.player;
   const [cx, cy] = cellCenter(cam, p.px, p.py);
-  const bob = p.moving ? Math.abs(Math.sin(now * 16)) * 3 : Math.sin(now * 2.4) * 1.2;
+  const bob = p.moving ? Math.abs(Math.sin(now * 16)) * 3.5 : Math.sin(now * 2.4) * 1.4;
   const blink = run.time < run.invulnUntil && Math.floor(now * 10) % 2 === 0;
   ctx.globalAlpha = blink ? 0.45 : 1;
-  ctx.fillStyle = 'rgba(0,0,0,0.45)';
-  ctx.beginPath(); ctx.ellipse(cx, cy + 19, 14, 5, 0, 0, 7); ctx.fill();
-  // Cloak
-  ctx.fillStyle = '#b5502f';
+  ctx.fillStyle = 'rgba(0,0,0,0.5)';
+  ctx.beginPath(); ctx.ellipse(cx, cy + 24, 18, 6, 0, 0, 7); ctx.fill();
+  // Cloak with a lighter shoulder and dark hem.
+  ctx.fillStyle = '#c25733';
   ctx.beginPath();
-  ctx.moveTo(cx - 13, cy + 19 - bob);
-  ctx.quadraticCurveTo(cx - 14, cy - 8 - bob, cx, cy - 14 - bob);
-  ctx.quadraticCurveTo(cx + 14, cy - 8 - bob, cx + 13, cy + 19 - bob);
+  ctx.moveTo(cx - 17, cy + 24 - bob);
+  ctx.quadraticCurveTo(cx - 18, cy - 10 - bob, cx, cy - 17 - bob);
+  ctx.quadraticCurveTo(cx + 18, cy - 10 - bob, cx + 17, cy + 24 - bob);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#e07a4a';
+  ctx.beginPath();
+  ctx.moveTo(cx - 17, cy + 24 - bob);
+  ctx.quadraticCurveTo(cx - 18, cy - 10 - bob, cx - 4, cy - 16 - bob);
+  ctx.quadraticCurveTo(cx - 8, cy + 4 - bob, cx - 6, cy + 24 - bob);
   ctx.closePath(); ctx.fill();
   ctx.fillStyle = '#8f3d22';
-  ctx.fillRect(cx - 13, cy + 12 - bob, 26, 7);
-  // Head + hood
-  ctx.fillStyle = '#f2c79b';
-  ctx.beginPath(); ctx.arc(cx, cy - 15 - bob, 9, 0, 7); ctx.fill();
-  ctx.fillStyle = '#d96f3f';
-  ctx.beginPath(); ctx.arc(cx, cy - 18 - bob, 10, Math.PI * 0.95, Math.PI * 2.05); ctx.fill();
-  ctx.fillStyle = '#2b1c12';
-  ctx.beginPath(); ctx.arc(cx - 3.5, cy - 14 - bob, 1.6, 0, 7); ctx.arc(cx + 3.5, cy - 14 - bob, 1.6, 0, 7); ctx.fill();
-  // Map satchel
-  ctx.fillStyle = '#e8dcc0';
-  rr(ctx, cx - 17, cy + 2 - bob, 11, 13, 2); ctx.fill();
-  ctx.strokeStyle = '#9a8a68'; ctx.lineWidth = 1.5; ctx.stroke();
-  // Lantern, held toward facing
-  const face = { N: [0, -1], E: [1, 0], S: [0, 1], W: [-1, 0] }[p.facing];
-  const lx = cx + face[0] * 18 + (face[1] ? 12 : 0);
-  const ly = cy + face[1] * 14 + 4 - bob;
-  ctx.fillStyle = 'rgba(255,205,110,0.5)';
-  ctx.beginPath(); ctx.arc(lx, ly, 15, 0, 7); ctx.fill();
-  ctx.fillStyle = '#3a2c18';
-  rr(ctx, lx - 6, ly - 8, 12, 16, 3); ctx.fill();
+  ctx.fillRect(cx - 17, cy + 15 - bob, 34, 9);
   ctx.fillStyle = '#ffd97a';
-  rr(ctx, lx - 3.5, ly - 5, 7, 10, 2); ctx.fill();
+  ctx.fillRect(cx - 3, cy + 16 - bob, 6, 7);
+  // Head + hood + scarf.
+  ctx.fillStyle = '#f2c79b';
+  ctx.beginPath(); ctx.arc(cx, cy - 19 - bob, 11.5, 0, 7); ctx.fill();
+  ctx.fillStyle = '#d96f3f';
+  ctx.beginPath(); ctx.arc(cx, cy - 23 - bob, 13, Math.PI * 0.92, Math.PI * 2.08); ctx.fill();
+  ctx.fillStyle = '#a8431f';
+  rr(ctx, cx - 12, cy - 13 - bob, 24, 6, 3); ctx.fill();
+  ctx.fillStyle = '#2b1c12';
+  ctx.beginPath(); ctx.arc(cx - 4.5, cy - 18 - bob, 2, 0, 7); ctx.arc(cx + 4.5, cy - 18 - bob, 2, 0, 7); ctx.fill();
+  // Map satchel with a rolled chart poking out.
+  ctx.fillStyle = '#f4ead2';
+  rr(ctx, cx - 24, cy - 6 - bob, 6, 15, 3); ctx.fill();
+  ctx.fillStyle = '#e8dcc0';
+  rr(ctx, cx - 23, cy + 3 - bob, 14, 16, 2); ctx.fill();
+  ctx.strokeStyle = '#9a8a68'; ctx.lineWidth = 1.8; ctx.stroke();
+  ctx.strokeStyle = '#b5502f'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(cx - 20, cy + 8 - bob); ctx.lineTo(cx - 13, cy + 12 - bob); ctx.stroke();
+  // Held key, opposite the lantern, in its gate's colour.
+  const heldKind = KEY_KINDS.find((k) => run.keysHeld.has(k.id));
+  if (heldKind) {
+    const kx2 = cx - 21, ky2 = cy - 8 - bob + Math.sin(now * 3.2) * 1.5;
+    ctx.fillStyle = 'rgba(255,220,130,0.35)';
+    ctx.beginPath(); ctx.arc(kx2, ky2, 15, 0, 7); ctx.fill();
+    ctx.strokeStyle = heldKind.color;
+    ctx.lineWidth = 4.5;
+    ctx.beginPath(); ctx.arc(kx2 - 6, ky2, 6.5, 0, 7); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(kx2, ky2); ctx.lineTo(kx2 + 14, ky2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(kx2 + 8, ky2); ctx.lineTo(kx2 + 8, ky2 + 7);
+    ctx.moveTo(kx2 + 14, ky2); ctx.lineTo(kx2 + 14, ky2 + 8); ctx.stroke();
+  }
+  // Lantern, held toward facing.
+  const face = { N: [0, -1], E: [1, 0], S: [0, 1], W: [-1, 0] }[p.facing];
+  const lx = cx + face[0] * 23 + (face[1] ? 15 : 0);
+  const ly = cy + face[1] * 17 + 5 - bob;
+  ctx.fillStyle = 'rgba(255,205,110,0.55)';
+  ctx.beginPath(); ctx.arc(lx, ly, 19, 0, 7); ctx.fill();
+  ctx.fillStyle = '#3a2c18';
+  rr(ctx, lx - 7.5, ly - 10, 15, 20, 3); ctx.fill();
+  ctx.fillStyle = '#ffd97a';
+  rr(ctx, lx - 4.5, ly - 6, 9, 13, 2); ctx.fill();
+  ctx.fillStyle = '#fff3c4';
+  ctx.beginPath(); ctx.arc(lx, ly, 3, 0, 7); ctx.fill();
   ctx.globalAlpha = 1;
 
   // Compass needle to the Sun Gate, orbiting the lantern light.
